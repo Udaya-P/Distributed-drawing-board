@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>RAFT.DRAW Replay Mode</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Syne:wght@700;800&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d0d0f;
+      --surface: #16161a;
+      --panel: #101015;
+      --border: #2a2a32;
+      --accent: #00e5ff;
+      --accent2: #ff9f43;
+      --accent3: #b5ff3e;
+      --text: #e8e8f0;
+      --muted: #73738a;
+      --danger: #ff4d6d;
+    }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at top left, rgba(0,229,255,0.08), transparent 35%),
+        radial-gradient(circle at bottom right, rgba(181,255,62,0.08), transparent 35%),
+        var(--bg);
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(22,22,26,0.88);
+      backdrop-filter: blur(10px);
+    }
+
+    .title-wrap h1 {
+      font-family: 'Syne', sans-serif;
+      font-size: 28px;
+      letter-spacing: -0.8px;
+    }
+
+    .title-wrap p {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .top-links {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .link-btn, button {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 10px 14px;
+      font: inherit;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: border-color 0.15s, color 0.15s, transform 0.15s;
+    }
+
+    .link-btn:hover, button:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 20px;
+      padding: 20px;
+      min-height: 0;
+    }
+
+    .sidebar, .stage {
+      min-height: 0;
+    }
+
+    .sidebar {
+      background: rgba(16,16,21,0.92);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .panel-title {
+      font-size: 10px;
+      letter-spacing: 2px;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    .meta-grid {
+      display: grid;
+      gap: 10px;
+    }
+
+    .meta-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+    }
+
+    .meta-label {
+      font-size: 10px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .meta-value {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    #speed {
+      width: 100%;
+      accent-color: var(--accent2);
+    }
+
+    .timeline {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    #scrubber {
+      width: 100%;
+      accent-color: var(--accent3);
+    }
+
+    .timeline-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .status-box {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      background: var(--surface);
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 12px;
+      min-height: 72px;
+    }
+
+    .status-box.error {
+      color: var(--danger);
+      border-color: rgba(255,77,109,0.35);
+    }
+
+    .timeline-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 220px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .timeline-feed::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .timeline-feed::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 999px;
+    }
+
+    .timeline-event {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 10px;
+      display: grid;
+      gap: 4px;
+    }
+
+    .timeline-event.active {
+      border-color: var(--accent3);
+      box-shadow: 0 0 0 1px rgba(181,255,62,0.25);
+    }
+
+    .timeline-event-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+    }
+
+    .timeline-event-message {
+      font-size: 12px;
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .stage {
+      background: rgba(16,16,21,0.8);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      gap: 16px;
+    }
+
+    .stage-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .pulse {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pulse-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent3);
+      box-shadow: 0 0 12px rgba(181,255,62,0.5);
+      animation: pulse 0.8s ease-in-out infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { transform: scale(0.9); opacity: 0.6; }
+      to { transform: scale(1.2); opacity: 1; }
+    }
+
+    .canvas-wrap {
+      flex: 1;
+      min-height: 320px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 20px;
+      background:
+        linear-gradient(135deg, rgba(255,255,255,0.02), rgba(255,255,255,0)),
+        #111118;
+      border: 1px solid var(--border);
+      padding: 20px;
+    }
+
+    .stage-bottom {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 16px;
+      min-height: 0;
+    }
+
+    .stage-bottom .canvas-wrap {
+      min-height: 280px;
+    }
+
+    .timeline-panel {
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: rgba(15,15,20,0.92);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 280px;
+    }
+
+    #replay-canvas {
+      width: min(100%, 980px);
+      height: auto;
+      aspect-ratio: 3 / 2;
+      background: #1a1a20;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.35);
+    }
+
+    @media (max-width: 960px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+
+      .stage-bottom {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-wrap">
+      <h1>Replay Mode</h1>
+      <p>Visualize the committed RAFT stroke log as a time-ordered animation.</p>
+    </div>
+    <div class="top-links">
+      <button id="refresh-btn" type="button">Refresh Log</button>
+      <a class="link-btn" href="/">Back To Board</a>
+    </div>
+  </header>
+
+  <main>
+    <aside class="sidebar">
+      <div>
+        <div class="panel-title">Cluster Snapshot</div>
+        <div class="meta-grid">
+          <div class="meta-card">
+            <div class="meta-label">Current Leader</div>
+            <div class="meta-value" id="meta-leader">--</div>
+          </div>
+          <div class="meta-card">
+            <div class="meta-label">Current Term</div>
+            <div class="meta-value" id="meta-term">--</div>
+          </div>
+          <div class="meta-card">
+            <div class="meta-label">Committed Strokes</div>
+            <div class="meta-value" id="meta-count">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel-title">Playback Controls</div>
+        <div class="controls" style="margin-top:10px">
+          <button id="play-btn" type="button">Play</button>
+          <button id="pause-btn" type="button">Pause</button>
+          <button id="reset-btn" type="button">Reset</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel-title">Speed</div>
+        <div class="meta-card" style="margin-top:10px">
+          <input id="speed" type="range" min="1" max="60" value="24" />
+          <div class="timeline-meta" style="margin-top:10px">
+            <span>Slow cinema</span>
+            <span id="speed-label">24 strokes/s</span>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel-title">Timeline</div>
+        <div class="meta-card" style="margin-top:10px">
+          <div class="timeline">
+            <input id="scrubber" type="range" min="0" max="0" value="0" />
+            <div class="timeline-meta">
+              <span id="timeline-current">0 / 0</span>
+              <span id="timeline-percent">0%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel-title">Status</div>
+        <div class="status-box" id="status-box">Loading committed log from gateway...</div>
+      </div>
+
+    </aside>
+
+    <section class="stage">
+      <div class="stage-top">
+        <div class="pulse">
+          <span class="pulse-dot"></span>
+          <span id="stage-label">Ready to replay committed history</span>
+        </div>
+        <div id="stage-progress">Frame 0</div>
+      </div>
+      <div class="stage-bottom">
+        <div class="canvas-wrap">
+          <canvas id="replay-canvas" width="900" height="600"></canvas>
+        </div>
+        <div class="timeline-panel">
+          <div class="panel-title">Cluster Timeline</div>
+          <div class="timeline-feed" id="cluster-timeline"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const canvas = document.getElementById('replay-canvas');
+    const ctx = canvas.getContext('2d');
+
+    const metaLeader = document.getElementById('meta-leader');
+    const metaTerm = document.getElementById('meta-term');
+    const metaCount = document.getElementById('meta-count');
+    const statusBox = document.getElementById('status-box');
+    const stageLabel = document.getElementById('stage-label');
+    const stageProgress = document.getElementById('stage-progress');
+    const clusterTimeline = document.getElementById('cluster-timeline');
+    const playBtn = document.getElementById('play-btn');
+    const pauseBtn = document.getElementById('pause-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const refreshBtn = document.getElementById('refresh-btn');
+    const speedInput = document.getElementById('speed');
+    const speedLabel = document.getElementById('speed-label');
+    const scrubber = document.getElementById('scrubber');
+    const timelineCurrent = document.getElementById('timeline-current');
+    const timelinePercent = document.getElementById('timeline-percent');
+
+    let entries = [];
+    let clusterEvents = [];
+    let playbackIndex = 0;
+    let playing = false;
+    let animationFrame = null;
+    let lastStepAt = 0;
+    let strokesPerSecond = Number(speedInput.value);
+
+    function clearCanvas() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function drawStroke(stroke) {
+      ctx.beginPath();
+      ctx.moveTo(stroke.x0, stroke.y0);
+      ctx.lineTo(stroke.x1, stroke.y1);
+      ctx.strokeStyle = stroke.color === 'erase' ? 'rgba(0,0,0,1)' : stroke.color;
+      ctx.lineWidth = stroke.width;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.globalCompositeOperation = stroke.color === 'erase' ? 'destination-out' : 'source-over';
+      ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    function renderUpTo(index) {
+      clearCanvas();
+      for (let i = 0; i < index; i += 1) {
+        drawStroke(entries[i].stroke);
+      }
+      playbackIndex = index;
+      updateTimeline();
+    }
+
+    function updateTimeline() {
+      scrubber.max = String(entries.length);
+      scrubber.value = String(playbackIndex);
+      timelineCurrent.textContent = `${playbackIndex} / ${entries.length}`;
+      const pct = entries.length ? Math.round((playbackIndex / entries.length) * 100) : 0;
+      timelinePercent.textContent = `${pct}%`;
+      stageProgress.textContent = `Frame ${playbackIndex}`;
+      if (!entries.length) {
+        stageLabel.textContent = 'No committed strokes available yet';
+      } else if (playbackIndex >= entries.length) {
+        stageLabel.textContent = 'Replay complete';
+      } else {
+        const entry = entries[Math.max(0, playbackIndex - 1)];
+        stageLabel.textContent = entry
+          ? `Replaying committed entry #${entry.index} from term ${entry.term}`
+          : 'Ready to replay committed history';
+      }
+      updateActiveClusterEvent();
+    }
+
+    function setStatus(message, isError = false) {
+      statusBox.textContent = message;
+      statusBox.classList.toggle('error', isError);
+    }
+
+    function stopPlayback() {
+      playing = false;
+      if (animationFrame) {
+        cancelAnimationFrame(animationFrame);
+        animationFrame = null;
+      }
+    }
+
+    function formatElapsed(ms) {
+      const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+      const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+      const seconds = String(totalSeconds % 60).padStart(2, '0');
+      return `${minutes}:${seconds}`;
+    }
+
+    function renderClusterTimeline() {
+      clusterTimeline.innerHTML = '';
+      if (!clusterEvents.length) {
+        clusterTimeline.innerHTML = '<div class="timeline-event"><div class="timeline-event-message">No cluster events captured yet.</div></div>';
+        return;
+      }
+
+      for (const event of clusterEvents) {
+        const el = document.createElement('div');
+        el.className = 'timeline-event';
+        el.dataset.elapsedMs = String(event.elapsed_ms || 0);
+        el.innerHTML = `
+          <div class="timeline-event-head">
+            <span>${event.kind.replaceAll('_', ' ')}</span>
+            <span>${formatElapsed(event.elapsed_ms || 0)}</span>
+          </div>
+          <div class="timeline-event-message">${event.message}</div>
+        `;
+        clusterTimeline.appendChild(el);
+      }
+      updateActiveClusterEvent();
+    }
+
+    function estimatedReplayElapsedMs() {
+      if (!entries.length || playbackIndex <= 0) return 0;
+      const ratio = playbackIndex / entries.length;
+      const lastEventMs = clusterEvents.length ? clusterEvents[clusterEvents.length - 1].elapsed_ms : 0;
+      return Math.round(ratio * lastEventMs);
+    }
+
+    function updateActiveClusterEvent() {
+      const nowMs = estimatedReplayElapsedMs();
+      let activeIndex = -1;
+      clusterEvents.forEach((event, index) => {
+        if ((event.elapsed_ms || 0) <= nowMs) activeIndex = index;
+      });
+
+      [...clusterTimeline.children].forEach((child, index) => {
+        child.classList.toggle('active', index === activeIndex);
+      });
+    }
+
+    function tick(now) {
+      if (!playing) return;
+      const frameInterval = 1000 / Math.max(1, strokesPerSecond);
+      if (!lastStepAt) lastStepAt = now;
+
+      if (now - lastStepAt >= frameInterval) {
+        if (playbackIndex < entries.length) {
+          drawStroke(entries[playbackIndex].stroke);
+          playbackIndex += 1;
+          updateTimeline();
+          lastStepAt = now;
+        } else {
+          stopPlayback();
+          return;
+        }
+      }
+
+      animationFrame = requestAnimationFrame(tick);
+    }
+
+    function startPlayback() {
+      if (!entries.length) {
+        setStatus('There is nothing to replay yet. Draw a few strokes first.', true);
+        return;
+      }
+      if (playbackIndex >= entries.length) {
+        renderUpTo(0);
+      }
+      setStatus(`Playing ${entries.length} committed strokes from the replicated log.`);
+      playing = true;
+      lastStepAt = 0;
+      animationFrame = requestAnimationFrame(tick);
+    }
+
+    async function loadReplayLog() {
+      stopPlayback();
+      setStatus('Loading committed log from gateway...');
+      try {
+        const [logResponse, timelineResponse] = await Promise.all([
+          fetch('http://localhost:8000/replay-log'),
+          fetch('http://localhost:8000/cluster-timeline'),
+        ]);
+        const payload = await logResponse.json();
+        const timelinePayload = await timelineResponse.json();
+        if (!logResponse.ok || !timelineResponse.ok || payload.error) {
+          throw new Error(payload.detail || payload.error || 'Replay fetch failed');
+        }
+
+        entries = payload.entries || [];
+        clusterEvents = timelinePayload.events || [];
+        metaLeader.textContent = payload.leader || '--';
+        metaTerm.textContent = payload.term ?? '--';
+        metaCount.textContent = String(entries.length);
+        renderUpTo(0);
+        renderClusterTimeline();
+        setStatus(
+          entries.length
+            ? `Loaded ${entries.length} committed strokes from leader ${payload.leader} in term ${payload.term}.`
+            : 'Cluster is healthy, but there are no committed strokes to replay yet.'
+        );
+      } catch (error) {
+        entries = [];
+        clusterEvents = [];
+        renderUpTo(0);
+        renderClusterTimeline();
+        metaLeader.textContent = '--';
+        metaTerm.textContent = '--';
+        metaCount.textContent = '0';
+        setStatus(`Replay unavailable: ${error.message}`, true);
+      }
+    }
+
+    playBtn.addEventListener('click', startPlayback);
+    pauseBtn.addEventListener('click', () => {
+      stopPlayback();
+      setStatus('Replay paused.');
+    });
+    resetBtn.addEventListener('click', () => {
+      stopPlayback();
+      renderUpTo(0);
+      setStatus('Replay reset to the beginning.');
+    });
+    refreshBtn.addEventListener('click', loadReplayLog);
+
+    speedInput.addEventListener('input', () => {
+      strokesPerSecond = Number(speedInput.value);
+      speedLabel.textContent = `${strokesPerSecond} strokes/s`;
+    });
+
+    scrubber.addEventListener('input', () => {
+      stopPlayback();
+      renderUpTo(Number(scrubber.value));
+      setStatus(`Jumped to stroke ${playbackIndex} in the committed log.`);
+    });
+
+    speedLabel.textContent = `${strokesPerSecond} strokes/s`;
+    loadReplayLog();
+  </script>
+</body>
+</html>

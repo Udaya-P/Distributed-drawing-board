@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Distributed Drawing Board</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Syne:wght@700;800&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d0d0f;
+      --surface:   #16161a;
+      --border:    #2a2a32;
+      --accent:    #00e5ff;
+      --accent2:   #ff4d6d;
+      --accent3:   #b5ff3e;
+      --text:      #e8e8f0;
+      --muted:     #5a5a72;
+      --leader:    #b5ff3e;
+      --follower:  #00e5ff;
+      --dead:      #ff4d6d;
+    }
+
+    html, body {
+      height: 100vh;
+      max-height: 100vh;
+      overflow: hidden;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ─────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+
+    .logo {
+      font-family: 'Syne', sans-serif;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+    }
+    .logo span { color: var(--accent); }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .header-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 11px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      transition: border-color 0.15s, color 0.15s, transform 0.15s;
+    }
+    .header-link:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    #conn-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.3s;
+    }
+    .dot.connected    { background: var(--accent3); box-shadow: 0 0 6px var(--accent3); }
+    .dot.disconnected { background: var(--accent2); }
+
+    /* ── Main layout ─────────────────────────── */
+    .main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+      min-height: 0; /* critical — prevents flex children from overflowing */
+    }
+
+    /* ── Sidebar ─────────────────────────────── */
+    .sidebar {
+      width: 220px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 16px 12px;
+      gap: 20px;
+      flex-shrink: 0;
+    }
+
+    .sidebar-section h3 {
+      font-size: 9px;
+      letter-spacing: 2px;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+
+    /* Color picker */
+    .color-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+    }
+    .color-swatch {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 4px;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .color-swatch:hover    { transform: scale(1.15); }
+    .color-swatch.selected { border-color: white; transform: scale(1.15); }
+
+    /* Brush size */
+    .brush-options {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .brush-btn {
+      background: var(--border);
+      border: 2px solid transparent;
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.15s;
+    }
+    .brush-btn.selected { border-color: var(--accent); }
+    .brush-btn .dot-inner { background: white; border-radius: 50%; }
+
+    /* Tools */
+    .tool-row {
+      display: flex;
+      gap: 8px;
+    }
+    .tool-btn {
+      flex: 1;
+      padding: 8px 0;
+      background: var(--border);
+      border: 1px solid transparent;
+      border-radius: 6px;
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      text-align: center;
+    }
+    .tool-btn:hover         { background: #2e2e3a; }
+    .tool-btn.active        { border-color: var(--accent); color: var(--accent); }
+    .tool-btn.danger:hover  { border-color: var(--accent2); color: var(--accent2); }
+
+    /* Stats */
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .stat-row:last-child { border-bottom: none; }
+    .stat-label { color: var(--muted); }
+    .stat-value { color: var(--accent); font-weight: 700; }
+
+    /* ── Canvas area ─────────────────────────── */
+    .canvas-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      position: relative;
+      background:
+        radial-gradient(ellipse at 20% 20%, rgba(0,229,255,0.04) 0%, transparent 60%),
+        radial-gradient(ellipse at 80% 80%, rgba(181,255,62,0.03) 0%, transparent 60%),
+        var(--bg);
+    }
+
+    #canvas {
+      background: #1a1a20;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      cursor: crosshair;
+      box-shadow: 0 0 60px rgba(0,0,0,0.5);
+      max-width: 100%;
+      max-height: 100%;
+    }
+
+    #canvas.eraser-mode { cursor: cell; }
+
+    /* ── Cluster panel ───────────────────────── */
+    .cluster-panel {
+      width: 200px;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+
+    .cluster-panel h3 {
+      font-size: 9px;
+      letter-spacing: 2px;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    .node-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      transition: border-color 0.3s;
+    }
+    .node-card.leader   { border-color: var(--leader); }
+    .node-card.follower { border-color: var(--follower); }
+    .node-card.dead     { border-color: var(--dead); opacity: 0.6; }
+
+    .node-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .node-name { font-size: 11px; font-weight: 700; }
+    .node-badge {
+      font-size: 9px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .node-card.leader   .node-badge { background: rgba(181,255,62,0.15); color: var(--leader); }
+    .node-card.follower .node-badge { background: rgba(0,229,255,0.15);  color: var(--follower); }
+    .node-card.dead     .node-badge { background: rgba(255,77,109,0.15); color: var(--dead); }
+
+    .node-pulse {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 4px;
+    }
+    .node-card.leader   .node-pulse { background: var(--leader);   animation: pulse 0.15s ease-in-out infinite alternate; }
+    .node-card.follower .node-pulse { background: var(--follower); animation: pulse 0.5s ease-in-out infinite alternate; }
+    .node-card.dead     .node-pulse { background: var(--dead); animation: none; }
+
+    @keyframes pulse {
+      from { opacity: 0.4; transform: scale(0.8); }
+      to   { opacity: 1;   transform: scale(1.2); box-shadow: 0 0 6px currentColor; }
+    }
+
+    .node-meta { font-size: 9px; color: var(--muted); line-height: 1.8; }
+    .node-meta span { color: var(--text); }
+
+    /* log feed */
+    .log-feed {
+      flex: 1;
+      overflow-y: auto;
+      font-size: 9px;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+    .log-feed::-webkit-scrollbar { width: 3px; }
+    .log-feed::-webkit-scrollbar-thumb { background: var(--border); }
+    .log-entry { padding: 2px 0; border-bottom: 1px solid #1e1e26; }
+    .log-entry.election { color: var(--leader); }
+    .log-entry.commit   { color: var(--accent3); }
+    .log-entry.error    { color: var(--dead); }
+
+    /* ── Toast ───────────────────────────────── */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 12px;
+      opacity: 0;
+      transition: opacity 0.3s, transform 0.3s;
+      pointer-events: none;
+      z-index: 100;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <div class="logo">RAFT<span>.</span>DRAW</div>
+  <div class="header-actions">
+    <a class="header-link" href="/replay.html">Replay Mode</a>
+    <div id="conn-status">
+      <div class="dot" id="conn-dot"></div>
+      <span id="conn-label">Connecting…</span>
+    </div>
+  </div>
+</header>
+
+<div class="main">
+
+  <!-- Left Sidebar — Tools -->
+  <div class="sidebar">
+
+    <div class="sidebar-section">
+      <h3>Color</h3>
+      <div class="color-grid" id="color-grid"></div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Brush Size</h3>
+      <div class="brush-options" id="brush-options"></div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Tools</h3>
+      <div class="tool-row">
+        <button class="tool-btn active" id="btn-draw" onclick="setTool('draw')">✏️ Draw</button>
+        <button class="tool-btn" id="btn-erase" onclick="setTool('erase')">⬜ Erase</button>
+      </div>
+      <div class="tool-row" style="margin-top:8px">
+        <button class="tool-btn danger" onclick="clearCanvas()">🗑 Clear</button>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Session</h3>
+      <div class="stat-row"><span class="stat-label">Strokes</span><span class="stat-value" id="stat-strokes">0</span></div>
+      <div class="stat-row"><span class="stat-label">Sent</span><span class="stat-value" id="stat-sent">0</span></div>
+      <div class="stat-row"><span class="stat-label">Received</span><span class="stat-value" id="stat-recv">0</span></div>
+      <div class="stat-row"><span class="stat-label">Users</span><span class="stat-value" id="stat-users">1</span></div>
+    </div>
+
+  </div>
+
+  <!-- Canvas -->
+  <div class="canvas-wrap">
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <!-- Right Panel — Cluster Status -->
+  <div class="cluster-panel">
+    <h3>Cluster</h3>
+
+    <div class="node-card follower" id="node-replica1">
+      <div class="node-header">
+        <div class="node-name"><span class="node-pulse"></span>replica1</div>
+        <div class="node-badge">follower</div>
+      </div>
+      <div class="node-meta">
+        Term: <span id="r1-term">—</span><br>
+        Log:  <span id="r1-log">0</span> entries
+      </div>
+    </div>
+
+    <div class="node-card leader" id="node-replica2">
+      <div class="node-header">
+        <div class="node-name"><span class="node-pulse"></span>replica2</div>
+        <div class="node-badge">leader</div>
+      </div>
+      <div class="node-meta">
+        Term: <span id="r2-term">—</span><br>
+        Log:  <span id="r2-log">0</span> entries
+      </div>
+    </div>
+
+    <div class="node-card follower" id="node-replica3">
+      <div class="node-header">
+        <div class="node-name"><span class="node-pulse"></span>replica3</div>
+        <div class="node-badge">follower</div>
+      </div>
+      <div class="node-meta">
+        Term: <span id="r3-term">—</span><br>
+        Log:  <span id="r3-log">0</span> entries
+      </div>
+    </div>
+
+    <h3 style="margin-top:4px">Event Log</h3>
+    <div class="log-feed" id="log-feed"></div>
+  </div>
+
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+  // ── Canvas setup ────────────────────────────────────
+  const canvas = document.getElementById('canvas');
+  const ctx    = canvas.getContext('2d');
+
+  function resizeCanvas() {
+    const wrap = canvas.parentElement;
+    // Use offsetWidth/Height which don't cause layout loops
+    const W = wrap.offsetWidth  - 40;
+    const H = wrap.offsetHeight - 40;
+    canvas.width  = Math.min(Math.max(W, 400), 900);
+    canvas.height = Math.min(Math.max(H, 300), 600);
+  }
+  resizeCanvas();
+  // Only resize on actual window resize, not on every interaction
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resizeCanvas, 150);
+  });
+
+  // ── Palette & brush ─────────────────────────────────
+  const COLORS = [
+    '#ffffff','#e8e8e8','#ff4d6d','#ff9f43',
+    '#ffd60a','#b5ff3e','#00e5ff','#4dabf7',
+    '#cc5de8','#ff6fd8','#845ef7','#20c997',
+    '#ff922b','#a9e34b','#74c0fc','#f783ac',
+    '#1a1a20','#0d0d0f','#2a2a32','#5a5a72',
+  ];
+  const BRUSHES = [2, 5, 10, 20];
+
+  let selectedColor = '#ffffff';
+  let selectedBrush = 5;
+  let currentTool   = 'draw';
+
+  const colorGrid = document.getElementById('color-grid');
+  COLORS.forEach(c => {
+    const sw = document.createElement('div');
+    sw.className = 'color-swatch' + (c === selectedColor ? ' selected' : '');
+    sw.style.background = c;
+    sw.title = c;
+    sw.onclick = () => {
+      document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('selected'));
+      sw.classList.add('selected');
+      selectedColor = c;
+      if (currentTool === 'erase') setTool('draw');
+    };
+    colorGrid.appendChild(sw);
+  });
+
+  const brushWrap = document.getElementById('brush-options');
+  BRUSHES.forEach(size => {
+    const btn = document.createElement('button');
+    btn.className = 'brush-btn' + (size === selectedBrush ? ' selected' : '');
+    btn.style.width  = (size * 2 + 18) + 'px';
+    btn.style.height = (size * 2 + 18) + 'px';
+    const inner = document.createElement('div');
+    inner.className = 'dot-inner';
+    inner.style.width  = size + 'px';
+    inner.style.height = size + 'px';
+    btn.appendChild(inner);
+    btn.onclick = () => {
+      document.querySelectorAll('.brush-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      selectedBrush = size;
+    };
+    brushWrap.appendChild(btn);
+  });
+
+  function setTool(tool) {
+    currentTool = tool;
+    canvas.classList.toggle('eraser-mode', tool === 'erase');
+    document.getElementById('btn-draw').classList.toggle('active', tool === 'draw');
+    document.getElementById('btn-erase').classList.toggle('active', tool === 'erase');
+  }
+
+  function clearCanvas() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    showToast('Canvas cleared');
+  }
+
+  // ── Drawing logic ────────────────────────────────────
+  let drawing = false;
+  let lastX = 0, lastY = 0;
+  let strokeCount = 0, sentCount = 0, recvCount = 0;
+
+  function getPos(e) {
+    const r = canvas.getBoundingClientRect();
+    if (e.touches) {
+      return { x: e.touches[0].clientX - r.left, y: e.touches[0].clientY - r.top };
+    }
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  function drawSegment(x0, y0, x1, y1, color, width) {
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.strokeStyle = color;
+    ctx.lineWidth   = width;
+    ctx.lineCap     = 'round';
+    ctx.lineJoin    = 'round';
+    ctx.globalCompositeOperation = (color === 'erase') ? 'destination-out' : 'source-over';
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function startDraw(e) {
+    e.preventDefault();
+    drawing = true;
+    const {x, y} = getPos(e);
+    lastX = x; lastY = y;
+  }
+
+  function moveDraw(e) {
+    e.preventDefault();
+    if (!drawing) return;
+    const {x, y} = getPos(e);
+
+    const color = currentTool === 'erase' ? 'erase' : selectedColor;
+    const width = currentTool === 'erase' ? selectedBrush * 3 : selectedBrush;
+
+    drawSegment(lastX, lastY, x, y, color, width);
+
+    const stroke = { x0: lastX, y0: lastY, x1: x, y1: y, color, width };
+    sendStroke(stroke);
+
+    lastX = x; lastY = y;
+    strokeCount++;
+    document.getElementById('stat-strokes').textContent = strokeCount;
+  }
+
+  function endDraw(e) {
+    e.preventDefault();
+    drawing = false;
+  }
+
+  canvas.addEventListener('mousedown',  startDraw);
+  canvas.addEventListener('mousemove',  moveDraw);
+  canvas.addEventListener('mouseup',    endDraw);
+  canvas.addEventListener('mouseleave', endDraw);
+  canvas.addEventListener('touchstart', startDraw, { passive: false });
+  canvas.addEventListener('touchmove',  moveDraw,  { passive: false });
+  canvas.addEventListener('touchend',   endDraw);
+
+  // ── WebSocket ────────────────────────────────────────
+  const GATEWAY_URL = 'ws://localhost:8000/ws';
+  let ws = null;
+  let reconnectTimer = null;
+  let connectionLoggedDown = false;
+
+  function connectWS() {
+    ws = new WebSocket(GATEWAY_URL);
+
+    ws.onopen = () => {
+      setStatus('connected', 'Connected to cluster');
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      addLog(connectionLoggedDown ? 'Reconnected to gateway' : 'Connected to gateway', 'commit');
+      connectionLoggedDown = false;
+    };
+
+    ws.onclose = () => {
+      setStatus('disconnected', 'Disconnected — retrying in 2s…');
+      if (!connectionLoggedDown) {
+        addLog('Connection lost — retrying…', 'error');
+        connectionLoggedDown = true;
+      }
+      reconnectTimer = setTimeout(connectWS, 2000);
+    };
+
+    ws.onerror = () => {
+      setStatus('disconnected', 'Connection error');
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const stroke = JSON.parse(event.data);
+        if (stroke.x0 !== undefined) {
+          drawSegment(stroke.x0, stroke.y0, stroke.x1, stroke.y1, stroke.color, stroke.width);
+          recvCount++;
+          document.getElementById('stat-recv').textContent = recvCount;
+        }
+      } catch(e) {}
+    };
+  }
+
+  function sendStroke(stroke) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(stroke));
+      sentCount++;
+      document.getElementById('stat-sent').textContent = sentCount;
+    }
+  }
+
+  // ── Status helpers ────────────────────────────────────
+  function setStatus(state, label) {
+    const dot = document.getElementById('conn-dot');
+    dot.className = 'dot ' + state;
+    document.getElementById('conn-label').textContent = label;
+  }
+
+  function addLog(msg, type = '') {
+    const feed = document.getElementById('log-feed');
+    const ts = new Date().toLocaleTimeString('en', { hour12: false });
+    const div = document.createElement('div');
+    div.className = 'log-entry ' + type;
+    div.textContent = `${ts}  ${msg}`;
+    feed.prepend(div);
+    if (feed.children.length > 60) feed.lastChild.remove();
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  // ── Cluster status polling (hits replica /status endpoints) ──
+  // Once backend is ready, this auto-updates the right panel.
+  const REPLICA_IDS = [
+      { id: 'replica1', els: { card: 'node-replica1', term: 'r1-term', log: 'r1-log' } },
+      { id: 'replica2', els: { card: 'node-replica2', term: 'r2-term', log: 'r2-log' } },
+      { id: 'replica3', els: { card: 'node-replica3', term: 'r3-term', log: 'r3-log' } },
+  ];
+
+  let prevRoles = {};
+
+  async function pollCluster() {
+      try {
+          const r   = await fetch('http://localhost:8000/cluster-status', { signal: AbortSignal.timeout(2000) });
+          const all = await r.json();
+
+          for (const rep of REPLICA_IDS) {
+              const data = all[rep.id];
+              if (!data) continue;
+
+              const card = document.getElementById(rep.els.card);
+              card.className = 'node-card ' + data.role;
+              card.querySelector('.node-badge').textContent = data.role;
+              document.getElementById(rep.els.term).textContent = data.term ?? '—';
+              document.getElementById(rep.els.log).textContent  = data.log_length ?? 0;
+
+              if (prevRoles[rep.id] && prevRoles[rep.id] !== data.role) {
+                  if (data.role === 'leader') {
+                      addLog(`${rep.id} elected LEADER (term ${data.term})`, 'election');
+                      showToast(`👑 ${rep.id} is new leader`);
+                  } else if (prevRoles[rep.id] === 'leader') {
+                      addLog(`${rep.id} stepped down`, 'error');
+                  } else if (data.role === 'dead') {
+                      addLog(`${rep.id} went down`, 'error');
+                  } else if (prevRoles[rep.id] === 'dead') {
+                      addLog(`${rep.id} rejoined cluster`, 'commit');
+                  }
+              }
+              prevRoles[rep.id] = data.role;
+          }
+      } catch {
+          for (const rep of REPLICA_IDS) {
+              const card = document.getElementById(rep.els.card);
+              card.className = 'node-card dead';
+              card.querySelector('.node-badge').textContent = 'dead';
+          }
+      }
+  }
+
+  // Start polling every 500ms
+  setInterval(pollCluster, 500);
+  pollCluster();
+
+  // ── Boot ──────────────────────────────────────────────
+  connectWS();
+  setStatus('disconnected', 'Connecting…');
+  addLog('Frontend loaded', '');
+</script>
+</body>
+</html>

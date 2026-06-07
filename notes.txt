@@ -1,0 +1,58 @@
+Start the whole app:
+docker compose down
+docker compose up --build
+When that finishes starting, open:
+
+http://localhost:3000
+
+In a new terminal, check the backend is alive:
+
+curl http://localhost:8000/health
+curl http://localhost:8000/leader
+curl http://localhost:8000/cluster-status
+
+What it confirms:
+
+curl http://localhost:8000/health returning {"status":"ok"} means the gateway is running.
+curl http://localhost:8000/leader returning http://replica1:8001 means leader election worked and the gateway found the leader.
+curl http://localhost:8000/cluster-status
+This is the output:
+
+{"replica1":{"id":"replica1","role":"leader","term":1,"leader":"replica1","log_length":0,"commit_index":-1},
+"replica2":{"id":"replica2","role":"follower","term":1,"leader":"replica1","log_length":0,"commit_index":-1},
+"replica3":{"id":"replica3","role":"follower","term":1,"leader":"replica1","log_length":0,"commit_index":-1}}%   
+showing:
+replica1 as leader
+replica2 and replica3 as follower
+all at term: 1
+means the 3-node cluster is healthy and consistent.
+log_length: 0 and commit_index: -1 are also correct right now, because you haven’t drawn anything yet.
+
+draw something and run again
+curl http://localhost:8000/cluster-status
+This is the output:
+{"replica1":{"id":"replica1","role":"leader","term":1,"leader":"replica1","log_length":329,"commit_index":328},
+"replica2":{"id":"replica2","role":"follower","term":1,"leader":"replica1","log_length":329,"commit_index":328},
+"replica3":{"id":"replica3","role":"follower","term":1,"leader":"replica1","log_length":329,"commit_index":328}}% 
+
+Now test failover and rejoin:
+
+docker compose stop replica1
+sleep 3
+curl http://localhost:8000/cluster-status
+
+draw something
+curl http://localhost:8000/cluster-status
+
+docker compose start replica1
+sleep 3
+curl http://localhost:8000/cluster-status
+
+term 3
+docker compose stop replica3
+sleep 3
+curl http://localhost:8000/cluster-status
+
+docker compose start replica3
+sleep 3
+curl http://localhost:8000/cluster-status

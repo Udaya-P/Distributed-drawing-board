@@ -1,0 +1,73 @@
+version: "3.8"
+
+services:
+
+  gateway:
+    build: ./gateway
+    ports:
+      - "8000:8000"
+    environment:
+      - REPLICA_URLS=http://replica1:8001,http://replica2:8001,http://replica3:8001
+    depends_on:
+      - replica1
+      - replica2
+      - replica3
+    networks:
+      - raft-net
+    volumes:
+      - ./gateway:/app
+
+  replica1:
+    build: ./replica
+    ports:
+      - "8001:8001"
+    environment:
+      - REPLICA_ID=replica1
+      - REPLICA_PORT=8001
+      - PEERS=http://replica2:8001,http://replica3:8001
+    networks:
+      - raft-net
+    volumes:
+      - ./replica1:/app
+      - ./replica/requirements.txt:/app/requirements.txt
+
+  replica2:
+    build: ./replica
+    ports:
+      - "8002:8001"
+    environment:
+      - REPLICA_ID=replica2
+      - REPLICA_PORT=8001
+      - PEERS=http://replica1:8001,http://replica3:8001
+    networks:
+      - raft-net
+    volumes:
+      - ./replica2:/app
+      - ./replica/requirements.txt:/app/requirements.txt
+
+  replica3:
+    build: ./replica
+    ports:
+      - "8003:8001"
+    environment:
+      - REPLICA_ID=replica3
+      - REPLICA_PORT=8001
+      - PEERS=http://replica1:8001,http://replica2:8001
+    networks:
+      - raft-net
+    volumes:
+      - ./replica3:/app
+      - ./replica/requirements.txt:/app/requirements.txt
+
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "3000:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html
+    networks:
+      - raft-net
+
+networks:
+  raft-net:
+    driver: bridge
